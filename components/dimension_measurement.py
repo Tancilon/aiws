@@ -12,6 +12,10 @@ from termcolor import cprint
 from components.base_algorithm import BaseAlgorithm
 from utils.genpose2_depth import GenPose2DepthManagement
 
+try:
+    import cv2
+except Exception:
+    cv2 = None
 
 class DimensionMeasurement(BaseAlgorithm):
     def __init__(self,
@@ -101,8 +105,32 @@ class DimensionMeasurement(BaseAlgorithm):
         mask_dst = self.data_path / f"0_mask{mask_src.suffix}"
         shutil.copy2(str(mask_src), mask_dst)
 
+        intrinsics = dict(self.intrinsics)
+        if "width" not in intrinsics or "height" not in intrinsics:
+            width = None
+            height = None
+            if depth_path.suffix.lower() == ".exr":
+                depth, _ = GenPose2DepthManagement._read_exr(depth_path)
+                height, width = depth.shape
+            elif cv2 is not None:
+                img = cv2.imread(str(rgb_path), cv2.IMREAD_UNCHANGED)
+                if img is not None:
+                    height, width = img.shape[:2]
+            else:
+                ext = rgb_path.suffix.lower()
+                if ext in (".npy", ".npz"):
+                    arr = np.load(str(rgb_path))
+                    if isinstance(arr, np.lib.npyio.NpzFile):
+                        key = list(arr.keys())[0]
+                        arr = arr[key]
+                    height, width = arr.shape[:2]
+            if width is None or height is None:
+                raise RuntimeError("[DimensionMeasurement] Missing intrinsics width/height and failed to infer from data")
+            intrinsics["width"] = int(width)
+            intrinsics["height"] = int(height)
+
         meta_path = self.data_path / "0_meta.json"
-        meta = {"camera": {"intrinsics": dict(self.intrinsics)}}
+        meta = {"camera": {"intrinsics": intrinsics}}
         with meta_path.open("w", encoding="utf-8") as f:
             json.dump(meta, f)
 
